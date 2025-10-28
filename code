@@ -1,0 +1,56 @@
+// server.js
+const express = require('express');
+const jwt = require('jsonwebtoken');
+const bcrypt = require('bcryptjs');
+require('dotenv').config();
+
+const app = express();
+app.use(express.json());
+
+// In-memory user storage (for demo purposes)
+const users = [];
+
+// Register Route
+app.post('/register', async (req, res) => {
+  const { username, password } = req.body;
+  const hashedPassword = await bcrypt.hash(password, 10);
+  users.push({ username, password: hashedPassword });
+  res.json({ message: 'User registered successfully!' });
+});
+
+// Login Route (Generate JWT)
+app.post('/login', async (req, res) => {
+  const { username, password } = req.body;
+  const user = users.find((u) => u.username === username);
+  if (!user || !(await bcrypt.compare(password, user.password))) {
+    return res.status(403).json({ message: 'Invalid username or password!' });
+  }
+
+  const token = jwt.sign({ username: user.username }, process.env.JWT_SECRET, { expiresIn: '1h' });
+  res.json({ message: 'Login successful!', token });
+});
+
+// Middleware to Verify JWT
+function authenticateToken(req, res, next) {
+  const authHeader = req.headers['authorization'];
+  const token = authHeader && authHeader.split(' ')[1]; // Format: "Bearer TOKEN"
+
+  if (!token) {
+    return res.status(401).json({ message: 'Access Denied. No token provided.' });
+  }
+
+  jwt.verify(token, process.env.JWT_SECRET, (err, user) => {
+    if (err) return res.status(403).json({ message: 'Invalid or expired token!' });
+    req.user = user; // Store user details
+    next();
+  });
+}
+
+// Protected Route
+app.get('/protected', authenticateToken, (req, res) => {
+  res.json({ message: `Hello ${req.user.username}, welcome to the protected route!` });
+});
+
+app.listen(5000, () => {
+  console.log('✅ Server running on http://localhost:5000');
+});
